@@ -40,8 +40,22 @@ parsers (Java, C#, Python, JavaScript, Ruby, Kotlin, Rust, Swift, Go…), not PH
   Famix model (JSON/MSE), as VerveineJ does for Java.
 - **For**: the most faithful parse. Its `NameResolver` gives fully qualified names, but that is
   only layer 1 of part 2, the easy one.
-- **Against**: needs PHP and Composer (not installed on the development machine). A second
-  language outside the image, and a separate step for users.
+- **Against**: needs PHP and Composer. A second language outside the image, and a separate step
+  for users.
+
+### Installation and first trial (2026-12-10)
+
+- PHP and Composer: `sudo apt install -y php-cli composer` (Ubuntu 26.04: PHP 8.5.4, Composer 2.9.5).
+- Parser: `composer require nikic/php-parser` (v5.10.0), installed outside this repository, in
+  `php-parser/` next to the Pharo image.
+- Trial: `vendor/bin/php-parse -N -j file.php` parses a file with names resolved (`-N`, the
+  `NameResolver`) and dumps its AST as JSON (`-j`). On a sample,
+  `class User extends Base implements HasName` gives `App\Model\User`, `App\Model\Base` and
+  `App\Contracts\HasName`: fully qualified names, `use` imports applied.
+- Limit: `php-parse` is a debugging tool. It prints banner lines (`====> File …`,
+  `==> JSON dump:`) before the JSON and takes files one by one. An importer needs a short PHP
+  script of our own: walk a project folder, parse each file with `NameResolver`, and write clean
+  JSON (or the Famix model directly).
 
 ## Comparison
 
