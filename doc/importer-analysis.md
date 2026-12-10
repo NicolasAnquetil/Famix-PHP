@@ -1,10 +1,63 @@
-# Symbol resolution for PHP — analysis
+# FamixPHP importer — analysis
 
 Status: analysis only, nothing implemented yet. To be revisited when the importer is built.
 
-The FamixPHP importer needs a symbol resolver whatever the parser (tree-sitter, SmaCC or
-nikic/PHP-Parser): none of them links a name to its declaration, except nikic's `NameResolver`,
-which only does layer 1 below.
+Two questions: which parser to build the importer on, and how to resolve symbols.
+
+# Part 1 — Parser options
+
+SmaCC can be used, but it has no PHP grammar: its repository (`j-brant/SmaCC`) holds about 25
+parsers (Java, C#, Python, JavaScript, Ruby, Kotlin, Rust, Swift, Go…), not PHP.
+
+## Option A — tree-sitter (recommended)
+
+- **How**: the community grammar `tree-sitter/tree-sitter-php` (actively maintained), compiled
+  to a `.so` and read through `Evref-BL/Pharo-Tree-Sitter`. `moosetechnology/TreeSitterFamixIntegration`
+  gives the importer base: visitor, source anchors, symbol-resolution helpers. Already used in
+  the `curl-251106` image.
+- **For**: a parser for the whole language right away (PHP mixed with HTML, heredocs,
+  attributes…), tolerant of syntax errors. The work is only the visitor from tree nodes to Famix
+  entities: the fastest path.
+- **Against**: a native library to compile and ship for each platform. The tree is a generic
+  concrete syntax tree: the visitor works on node type names, not typed Pharo classes. No name
+  resolution (see part 2).
+
+## Option B — SmaCC
+
+- **How**: write a PHP grammar for SmaCC. A shortcut: convert the ANTLR `grammars-v4` PHP grammar
+  with `SmaCC_Antlr_Parser`, but only as a starting point, because its lexer relies on modes and
+  Java predicates (inline HTML, heredoc/nowdoc, string interpolation) that must be rewritten as
+  SmaCC scanner states.
+- **For**: pure Pharo, no native dependency. Typed AST classes and visitors, the SmaCC rewrite
+  engine. The best base for a FAST-PHP model (fine-grained AST) or code transformations.
+- **Against**: the most work: weeks of grammar writing and debugging before a first import.
+  Keeping it in step with new PHP versions is our job. Name resolution still to do.
+
+## Option C — an external PHP tool (nikic/PHP-Parser), the "Verveine" approach
+
+- **How**: a PHP program parses with nikic/PHP-Parser (the reference parser, used by PHPStan
+  and Rector) and writes either the AST as JSON, for a Pharo importer to read, or directly a
+  Famix model (JSON/MSE), as VerveineJ does for Java.
+- **For**: the most faithful parse. Its `NameResolver` gives fully qualified names, but that is
+  only layer 1 of part 2, the easy one.
+- **Against**: needs PHP and Composer (not installed on the development machine). A second
+  language outside the image, and a separate step for users.
+
+## Comparison
+
+| | Effort to a first import | Dependencies | Name resolution | Later FAST / rewriting |
+|---|---|---|---|---|
+| tree-sitter | Low | Native `.so` | Ours | Possible, generic tree |
+| SmaCC | High | None (pure Pharo) | Ours | Best |
+| nikic/PHP-Parser | Medium | PHP + Composer | Names only | Hard (outside Pharo) |
+
+Recommendation: tree-sitter for the importer; SmaCC only if FAST-PHP or rewriting tools become
+a goal, possibly later.
+
+# Part 2 — Symbol resolution
+
+Whatever the parser, the importer needs a symbol resolver: none of them links a name to its
+declaration, except nikic's `NameResolver`, which only does layer 1 below.
 
 Overall: a resolver good enough for a Famix importer is medium-sized work. It only gets hard for
 the precise target of calls on untyped objects.
