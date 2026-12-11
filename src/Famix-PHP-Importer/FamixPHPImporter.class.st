@@ -5,8 +5,9 @@ My steps (`#importSteps`):
 - PHP to JSON AST: run the PHP script `dumpScript` (`php/dump-ast.php` in the Famix-PHP repository), which parses every `*.php` file of the source folder with nikic/php-parser (installed with Composer in `phpParserFolder`, by default `php-parser/` next to the image), names resolved, and writes one JSON AST per file in `tempJsonFolder`.
 - Reading JSON AST: read the JSON ASTs into `fileASTs`.
 - JSON AST to Famix: create the FamixPHPModel (root folder: the source folder) and visit each AST into it with JsonASTToFamixPHPVisitor, in the error context of its file. There is no intermediate representation.
+- Famix symbol resolution: FamixPHPResolver finds the targets of the references the visitor recorded (`unresolvedReferences`), creating stubs for names declared outside the project.
 
-Collaborators: FamixProjectImporter (steps, errors, files), the `php` command, NeoJSONReader, JsonASTToFamixPHPVisitor, FamixPHPModel.
+Collaborators: FamixProjectImporter (steps, errors, files), the `php` command, NeoJSONReader, JsonASTToFamixPHPVisitor, FamixPHPResolver, FamixPHPModel.
 
 Invariants:
 - `fileASTs` holds associations: source file (FileReference under the source folder) -> its JSON AST (an Array of statement Dictionaries). A file whose JSON cannot be read is left out and its error recorded.
@@ -57,6 +58,15 @@ FamixPHPImporter >> dumpScript: file [
 	dumpScript := file asFileReference
 ]
 
+{ #category : 'run' }
+FamixPHPImporter >> famixResolve [
+	"Finds the targets of the references the visitor recorded"
+
+	(FamixPHPResolver on: famixModel)
+		errorHandler: errorHandler;
+		resolve: unresolvedReferences
+]
+
 { #category : 'accessing' }
 FamixPHPImporter >> fileASTs [
 
@@ -69,7 +79,8 @@ FamixPHPImporter >> importSteps [
 	^ {
 		  ('PHP to JSON AST' -> #phpToJsonAST).
 		  ('Reading JSON AST' -> #readJsonAST).
-		  ('JSON AST to Famix' -> #jsonASTToFamix) }
+		  ('JSON AST to Famix' -> #jsonASTToFamix).
+		  ('Famix symbol resolution' -> #famixResolve) }
 ]
 
 { #category : 'initialization' }

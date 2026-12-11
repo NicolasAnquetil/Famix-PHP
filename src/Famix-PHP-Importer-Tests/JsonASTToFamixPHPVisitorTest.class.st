@@ -5,33 +5,10 @@ Main API for tests: `#import:` imports one PHP source (without its `<?php` line)
 "
 Class {
 	#name : 'JsonASTToFamixPHPVisitorTest',
-	#superclass : 'TestCase',
-	#instVars : [
-		'workFolder',
-		'importer',
-		'model'
-	],
+	#superclass : 'FamixPHPAbstractImportTest',
 	#category : 'Famix-PHP-Importer-Tests',
 	#package : 'Famix-PHP-Importer-Tests'
 }
-
-{ #category : 'helpers' }
-JsonASTToFamixPHPVisitorTest >> entityNamed: aName ofType: aFamixClass [
-
-	^ (model allWithType: aFamixClass) detect: [ :entity | entity name = aName ]
-]
-
-{ #category : 'helpers' }
-JsonASTToFamixPHPVisitorTest >> import: phpSource [
-
-	workFolder / 'project' / 'test.php' writeStreamDo: [ :stream | stream << '<?php' << String lf << phpSource ].
-	importer := FamixPHPImporter new
-		            sourceFolder: workFolder / 'project';
-		            tempJsonFolder: workFolder / 'json';
-		            yourself.
-	model := importer import.
-	self deny: importer hasErrors
-]
 
 { #category : 'helpers' }
 JsonASTToFamixPHPVisitorTest >> referenceOf: anAssociationClass [
@@ -46,21 +23,6 @@ JsonASTToFamixPHPVisitorTest >> referenceOf: anAssociationClass [
 JsonASTToFamixPHPVisitorTest >> referencesOf: anAssociationClass [
 
 	^ importer unresolvedReferences select: [ :reference | reference association class = anAssociationClass ]
-]
-
-{ #category : 'running' }
-JsonASTToFamixPHPVisitorTest >> setUp [
-
-	super setUp.
-	workFolder := (FileLocator temp / ('JsonASTToFamixPHPVisitorTest-' , UUID new asString)) asFileReference.
-	(workFolder / 'project') ensureCreateDirectory
-]
-
-{ #category : 'running' }
-JsonASTToFamixPHPVisitorTest >> tearDown [
-
-	workFolder deleteAll.
-	super tearDown
 ]
 
 { #category : 'tests' }
@@ -195,7 +157,7 @@ enum Suit { case Hearts; case Spades; }'.
 JsonASTToFamixPHPVisitorTest >> testMemberAccesses [
 
 	| accesses |
-	self import: 'class User { function m($o) { $this->p = 1; $o->q; static::$r; Base::C; } }'.
+	self import: 'class User { public $p; static $r; function m($o) { $this->p = 1; $o->q; static::$r; Base::C; } }'.
 	accesses := self referencesOf: FamixPHPAccess.
 	self assertCollection: (accesses collect: [ :reference | reference names -> reference memberName ]) hasSameElements: {
 			(#( 'self' ) -> 'p').
@@ -335,7 +297,7 @@ class User {}'.
 JsonASTToFamixPHPVisitorTest >> testThisIsAnImplicitVariable [
 
 	| method |
-	self import: 'class User { function name() { return $this->name . $this->first; } }'.
+	self import: 'class User { public $name, $first; function name() { return $this->name . $this->first; } }'.
 	method := self entityNamed: 'name' ofType: FamixPHPMethod.
 	self assert: method implicitVariables size equals: 1.
 	self assertEmpty: method localVariables
