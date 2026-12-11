@@ -115,6 +115,7 @@ FamixPHPGenerator >> defineHierarchy [
 	namespace --|> namedEntity.
 	namespace --|> #TPackage.
 	namespace --|> #TPackageable.
+	namespace --|> #TWithTypes.
 	namespace --|> #TWithFunctions.
 	namespace --|> #TWithGlobalVariables.
 	namespace --|> #TWithTraits.
