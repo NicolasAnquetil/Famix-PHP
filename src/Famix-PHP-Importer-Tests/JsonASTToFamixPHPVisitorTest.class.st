@@ -33,6 +33,21 @@ JsonASTToFamixPHPVisitorTest >> import: phpSource [
 	self deny: importer hasErrors
 ]
 
+{ #category : 'helpers' }
+JsonASTToFamixPHPVisitorTest >> referenceOf: anAssociationClass [
+
+	| references |
+	references := self referencesOf: anAssociationClass.
+	self assert: references size equals: 1.
+	^ references first
+]
+
+{ #category : 'helpers' }
+JsonASTToFamixPHPVisitorTest >> referencesOf: anAssociationClass [
+
+	^ importer unresolvedReferences select: [ :reference | reference association class = anAssociationClass ]
+]
+
 { #category : 'running' }
 JsonASTToFamixPHPVisitorTest >> setUp [
 
@@ -94,6 +109,16 @@ JsonASTToFamixPHPVisitorTest >> testClosureIsSkipped [
 	self assertEmpty: (model allWithType: FamixPHPParameter)
 ]
 
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testConstantAccess [
+
+	| access |
+	self import: 'namespace App; function f() { return BAR ?? null; }'.
+	access := self referenceOf: FamixPHPAccess.
+	self assert: access names equals: #( 'App\BAR' 'BAR' ).
+	self assert: access kinds equals: { FamixPHPGlobalVariable }
+]
+
 { #category : 'tests' }
 JsonASTToFamixPHPVisitorTest >> testConstructorPromotion [
 
@@ -115,6 +140,44 @@ JsonASTToFamixPHPVisitorTest >> testFunctionAndGlobalConstant [
 	self assert: (self entityNamed: 'VERSION' ofType: FamixPHPGlobalVariable) parentScope equals: namespace
 ]
 
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testFunctionCall [
+
+	| call |
+	self import: 'namespace App; function f() { strlen("a"); \Lib\g(); }'.
+	call := (self referencesOf: FamixPHPInvocation) first.
+	self assert: call names equals: #( 'App\strlen' 'strlen' ).
+	self assert: call kinds equals: { FamixPHPFunction }.
+	self assert: call association sender equals: (self entityNamed: 'f' ofType: FamixPHPFunction).
+	self assert: (self referencesOf: FamixPHPInvocation) last names equals: #( 'Lib\g' )
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testInheritanceAndImplementations [
+
+	| class inheritance |
+	self import: 'namespace App; use Lib\Base; class User extends Base implements \Countable, HasName {}'.
+	class := self entityNamed: 'User' ofType: FamixPHPClass.
+	inheritance := self referenceOf: FamixPHPInheritance.
+	self assert: inheritance names equals: #( 'Lib\Base' ).
+	self assert: inheritance kinds equals: { FamixPHPClass }.
+	self assert: inheritance association subclass equals: class.
+	self assert: inheritance context equals: class.
+	self
+		assertCollection: ((self referencesOf: FamixPHPImplementation) collect: [ :reference | reference names first ])
+		hasSameElements: #( 'Countable' 'App\HasName' ).
+	(self referencesOf: FamixPHPImplementation) do: [ :reference |
+		self assert: reference association implementingClass equals: class ]
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testInterfaceExtendsInterfaces [
+
+	self import: 'interface A extends B, C {}'.
+	self assert: (self referencesOf: FamixPHPInheritance) size equals: 2.
+	(self referencesOf: FamixPHPInheritance) do: [ :reference | self assert: reference kinds equals: { FamixPHPInterface } ]
+]
+
 { #category : 'tests' }
 JsonASTToFamixPHPVisitorTest >> testInterfaceTraitEnum [
 
@@ -126,6 +189,37 @@ enum Suit { case Hearts; case Spades; }'.
 	self assert: (model allWithType: FamixPHPTrait) anyOne name equals: 'Named'.
 	enum := self entityNamed: 'Suit' ofType: FamixPHPEnum.
 	self assertCollection: (enum enumValues collect: [ :value | value name ]) hasSameElements: #( 'Hearts' 'Spades' )
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testMemberAccesses [
+
+	| accesses |
+	self import: 'class User { function m($o) { $this->p = 1; $o->q; static::$r; Base::C; } }'.
+	accesses := self referencesOf: FamixPHPAccess.
+	self assertCollection: (accesses collect: [ :reference | reference names -> reference memberName ]) hasSameElements: {
+			(#( 'self' ) -> 'p').
+			(#(  ) -> 'q').
+			(#( 'static' ) -> 'r').
+			(#( 'Base' ) -> 'C') }.
+	self assert: (accesses detect: [ :reference | reference memberName = 'p' ]) association isWrite.
+	self deny: (accesses detect: [ :reference | reference memberName = 'q' ]) association isWrite
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testMethodCalls [
+
+	| calls |
+	self import:
+		'class User extends Base { function m($x) { $x->run(); $this->label(); self::s(); parent::__construct(); Lib::t(); } }'.
+	calls := self referencesOf: FamixPHPInvocation.
+	self assertCollection: (calls collect: [ :reference | reference names -> reference memberName ]) hasSameElements: {
+			(#(  ) -> 'run').
+			(#( 'self' ) -> 'label').
+			(#( 'self' ) -> 's').
+			(#( 'parent' ) -> '__construct').
+			(#( 'Lib' ) -> 't') }.
+	calls do: [ :reference | self assert: (reference kinds = { FamixPHPMethod } and: [ reference context name = 'm' ]) ]
 ]
 
 { #category : 'tests' }
@@ -172,6 +266,18 @@ JsonASTToFamixPHPVisitorTest >> testNamespaces [
 	self assertCollection: namespace types hasSameElements: { (self entityNamed: 'User' ofType: FamixPHPClass) }
 ]
 
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testNewInstanceofAndCatchAreReferences [
+
+	| method |
+	self import: 'function f($b) { new A(); if ($b instanceof B) {} try {} catch (C $e) {} return D::class; }'.
+	method := self entityNamed: 'f' ofType: FamixPHPFunction.
+	self
+		assertCollection: ((self referencesOf: FamixPHPReference) collect: [ :reference | reference names first ])
+		hasSameElements: #( 'A' 'B' 'C' 'D' ).
+	(self referencesOf: FamixPHPReference) do: [ :reference | self assert: reference association referencer equals: method ]
+]
+
 { #category : 'tests' }
 JsonASTToFamixPHPVisitorTest >> testQualifiedMooseNames [
 
@@ -189,6 +295,17 @@ function helper() {}'.
 	self assert: (self entityNamed: 'label' ofType: FamixPHPMethod) mooseName equals: 'App.Model.User.label($x)'.
 	self assert: (self entityNamed: 'name' ofType: FamixPHPAttribute) mooseName equals: 'App.Model.User.name'.
 	self assert: (self entityNamed: 'helper' ofType: FamixPHPFunction) mooseName equals: 'App.Model.helper()'
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testResolveToSetsTheTarget [
+
+	| inheritance base |
+	self import: 'class Base {} class User extends Base {}'.
+	inheritance := self referenceOf: FamixPHPInheritance.
+	base := self entityNamed: 'Base' ofType: FamixPHPClass.
+	inheritance resolveTo: base.
+	self assert: (self entityNamed: 'User' ofType: FamixPHPClass) superclass equals: base
 ]
 
 { #category : 'tests' }
@@ -222,6 +339,52 @@ JsonASTToFamixPHPVisitorTest >> testThisIsAnImplicitVariable [
 	method := self entityNamed: 'name' ofType: FamixPHPMethod.
 	self assert: method implicitVariables size equals: 1.
 	self assertEmpty: method localVariables
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testTopLevelCodeHasNoReferences [
+
+	self import: '$x = new A(); f();'.
+	self assertEmpty: importer unresolvedReferences.
+	self assertEmpty: (model allWithType: FamixPHPAccess)
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testTraitUsage [
+
+	| usage |
+	self import: 'class User { use Named; }'.
+	usage := self referenceOf: FamixPHPTraitUsage.
+	self assert: usage names equals: #( 'Named' ).
+	self assert: usage association user equals: (self entityNamed: 'User' ofType: FamixPHPClass)
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testTypeHints [
+
+	| typings |
+	self import: 'class User { private ?Base $p; function m(int $a, Base $b): ?string {} }'.
+	typings := self referencesOf: FamixPHPEntityTyping.
+	self assertCollection: (typings collect: [ :reference | reference association typedEntity name ]) hasSameElements: #( 'p' 'b' ).
+	typings do: [ :reference | self assert: reference names equals: #( 'Base' ) ].
+	self assert: (self entityNamed: 'a' ofType: FamixPHPParameter) declaredType name equals: 'int'.
+	self assert: (self entityNamed: 'm' ofType: FamixPHPMethod) declaredType name equals: 'string'.
+	self assert: (model allWithType: FamixPHPPrimitiveType) size equals: 2
+]
+
+{ #category : 'tests - references' }
+JsonASTToFamixPHPVisitorTest >> testVariableAccesses [
+
+	| accesses |
+	self import: 'function f($a) { $b = $a; $c[$a] = 1; $b .= "x"; }'.
+	accesses := (model allWithType: FamixPHPAccess) collect: [ :access | access variable name -> access isWrite ].
+	self assertCollection: accesses hasSameElements: {
+			('b' -> true).
+			('a' -> false).
+			('c' -> true).
+			('a' -> false).
+			('b' -> true) }.
+	self assertEmpty: importer unresolvedReferences
 ]
 
 { #category : 'tests' }

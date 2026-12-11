@@ -30,7 +30,8 @@ Class {
 		'phpParserFolder',
 		'dumpScript',
 		'tempJsonFolder',
-		'fileASTs'
+		'fileASTs',
+		'unresolvedReferences'
 	],
 	#category : 'Famix-PHP-Importer-Importer',
 	#package : 'Famix-PHP-Importer',
@@ -82,7 +83,7 @@ FamixPHPImporter >> initialize [
 
 { #category : 'run' }
 FamixPHPImporter >> jsonASTToFamix [
-	"Creates the Famix model and visits the JSON AST of each file into it"
+	"Creates the Famix model and visits the JSON AST of each file into it; keeps the references the visitor could not resolve"
 
 	| visitor |
 	famixModel := FamixPHPModel new
@@ -91,7 +92,8 @@ FamixPHPImporter >> jsonASTToFamix [
 		              yourself.
 	visitor := JsonASTToFamixPHPVisitor on: famixModel.
 	fileASTs do: [ :fileAST |
-		errorHandler handleErrorsFor: 'file:' , fileAST key fullName running: [ visitor visitFile: fileAST key ast: fileAST value ] ]
+		errorHandler handleErrorsFor: 'file:' , fileAST key fullName running: [ visitor visitFile: fileAST key ast: fileAST value ] ].
+	unresolvedReferences := visitor unresolvedReferences
 ]
 
 { #category : 'accessing' }
@@ -148,4 +150,11 @@ FamixPHPImporter >> tempJsonFolder: folder [
 	"folder is either a String or a FileReference; it is emptied"
 
 	tempJsonFolder := self ensureEmptyFolder: folder asFileReference
+]
+
+{ #category : 'accessing' }
+FamixPHPImporter >> unresolvedReferences [
+	"The FamixPHPUnresolvedReferences of the last import, for symbol resolution"
+
+	^ unresolvedReferences
 ]
