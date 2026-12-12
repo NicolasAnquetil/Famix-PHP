@@ -1,0 +1,9 @@
+SmalltalkCISpec {
+  #loading : [
+    SCIMetacelloLoadSpec {
+      #baseline : 'FamixPHP',
+      #directory : 'src',
+      #load : [ 'all' ]
+    }
+  ]
+}
