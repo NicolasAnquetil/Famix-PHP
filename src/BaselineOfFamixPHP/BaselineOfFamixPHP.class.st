@@ -3,6 +3,10 @@ I load the Famix-PHP repository: the Famix meta-model of PHP. The importer that 
 
 Collaborators: Metacello; BaselineOfFamix (moosetechnology/Famix), loaded only when the image has no Famix (a Moose image already has it): groups Core and Minimal for the entities, Basic for the generator.
 
+Invariants:
+- Famix is a dependency only in an image without BaselineOfFamix (attribute #NeedsFamix, see #customProjectAttributes).
+- the default group does not load the generator: it is only needed to change the meta-model.
+
 Groups:
 - default, core: Famix-PHP-Entities
 - all: core and Famix-PHP-Generator (FamixPHPGenerator, to regenerate the entities)

@@ -5,7 +5,8 @@ Purpose: a first, simple model of PHP code — namespaces, classes, interfaces, 
 
 Collaborators: FamixMetamodelBuilder (through the `builder` I inherit) builds the classes from the definitions below; the Famix traits (FamixT*) bring most of the structure. The builder imports the FamixFile meta-model (#newBuilder) so that a model also holds files and folders.
 
-Main choices:
+Invariants (the choices of the meta-model):
+- Famix-PHP-Entities is generated from me: change me and regenerate, never edit the entities by hand.
 - A Namespace is a package: it contains types (TPackageable), functions and global variables.
 - PHP constants are not an entity of their own: a class constant is an Attribute, a global constant a GlobalVariable, both with isConstant = true (trait TCanBeConstant).
 - Static members are class-side (TCanBeClassSide).
