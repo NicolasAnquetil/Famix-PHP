@@ -9,6 +9,7 @@ Main choices:
 - A Namespace is a package: it contains types (TPackageable), functions and global variables.
 - PHP constants are not an entity of their own: a class constant is an Attribute, a global constant a GlobalVariable, both with isConstant = true (trait TCanBeConstant).
 - Static members are class-side (TCanBeClassSide).
+- Closures and arrow functions are Functions named {closure} (the name PHP gives them), owned by the method or function that defines them (TWithFunctions); a closure outside any behaviour belongs to its namespace.
 - $this, self, static and parent are ImplicitVariables.
 
 Main API: `FamixPHPGenerator generate` regenerates the entities; `FamixPHPGenerator resetMetamodel` before, when an entity is removed or renamed.
@@ -157,7 +158,7 @@ FamixPHPGenerator >> defineHierarchy [
 	primitiveType --|> type.
 	primitiveType --|> #TPrimitiveType.
 
-	"Behaviours"
+	"Behaviours. Methods and functions hold the closures and arrow functions they define; a closure has its own $this (an implicit variable)"
 	method --|> namedEntity.
 	method --|> #TMethod.
 	method --|> #THasKind.
@@ -166,11 +167,14 @@ FamixPHPGenerator >> defineHierarchy [
 	method --|> #TCanBeFinal.
 	method --|> #TCanBeClassSide.
 	method --|> #TWithComments.
+	method --|> #TWithFunctions.
 
 	function --|> namedEntity.
 	function --|> #TFunction.
 	function --|> #TWithComments.
 	function --|> #TImportable.
+	function --|> #TWithFunctions.
+	function --|> #TWithImplicitVariables.
 
 	"Variables"
 	variable --|> namedEntity.

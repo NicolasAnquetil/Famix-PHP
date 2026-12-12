@@ -111,6 +111,15 @@ FamixPHPResolverTest >> testMissingMemberIsAnError [
 ]
 
 { #category : 'tests' }
+FamixPHPResolverTest >> testSelfInClosureIsTheEnclosingClass [
+
+	| user |
+	self import: 'class User { function m() { $f = function () { $this->helper(); self::helper(); }; } function helper() {} }'.
+	user := self entityNamed: 'User' ofType: FamixPHPClass.
+	(self invocationsOf: 'helper') do: [ :invocation | self assert: invocation candidates anyOne parentType equals: user ]
+]
+
+{ #category : 'tests' }
 FamixPHPResolverTest >> testSelfParentStatic [
 
 	| base user |

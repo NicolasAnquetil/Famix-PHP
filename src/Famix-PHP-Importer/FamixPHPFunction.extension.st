@@ -6,3 +6,10 @@ FamixPHPFunction >> declaredIn: aNamespace [
 
 	self functionOwner: aNamespace
 ]
+
+{ #category : '*Famix-PHP-Importer' }
+FamixPHPFunction >> isClosure [
+	"A closure or arrow function: the importer names it {closure}, which no declared PHP function can be named"
+
+	^ name = '{closure}'
+]

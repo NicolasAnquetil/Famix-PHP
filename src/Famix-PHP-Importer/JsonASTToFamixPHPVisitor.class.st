@@ -1,7 +1,7 @@
 "
 I turn the JSON AST of PHP files (nikic/php-parser, names resolved) into a FamixPHPModel.
 
-Declarations: namespaces, classes, interfaces, traits, enums and their values, functions, methods, attributes (properties, class constants, promoted constructor parameters), global constants, parameters, local, implicit (`$this`) and global variables, comments, source anchors.
+Declarations: namespaces, classes, interfaces, traits, enums and their values, functions, methods, closures and arrow functions (functions named {closure}, owned by the enclosing behaviour, or by the namespace outside any), attributes (properties, class constants, promoted constructor parameters), global constants, parameters, local, implicit (`$this`) and global variables, comments, source anchors.
 
 References: I create their Famix association with its source and anchor, and record a FamixPHPUnresolvedReference for symbol resolution to find its target (`#unresolvedReferences`):
 - extends (Inheritance), implements (Implementation), trait use (TraitUsage), type hints of properties, parameters and return values (EntityTyping);
@@ -18,9 +18,11 @@ Invariants:
 - one FamixPHPNamespace per namespace name, shared by all files; 'A\B' is the namespace B inside the namespace A.
 - one global variable per name, in no namespace (PHP global variables are not namespaced); one FamixPHPPrimitiveType per built-in type name.
 - a variable is created at its first occurrence in its behaviour, unless it is a parameter or declared `global`.
+- `use ($y)` of a closure: the enclosing behaviour reads its $y, the closure has its own local $y (captured by value or by reference alike).
+- `arrowFunctions`: each arrow function visited, with its enclosing behaviour (nil outside any). An arrow function captures the enclosing scope: a variable that is not one of its parameters is the variable of its enclosing behaviour.
 - source anchors are FamixPHPIndexedFileAnchor: the file relative to the model's root folder, 1-based positions.
 
-Not handled yet: anonymous classes, closures and arrow functions (skipped with their content), `define()`, `$$x`, dynamic names (`new $c`, `$f()`, `$o->$m()`), union and intersection types, trait adaptations, references in top-level code (outside functions and methods).
+Not handled yet: anonymous classes, `define()`, `$$x`, dynamic names (`new $c`, `$f()`, `$o->$m()`), union and intersection types, trait adaptations, references in top-level code (outside functions and methods).
 
 Main API:
 ```st
@@ -43,7 +45,8 @@ Class {
 		'unresolvedReferences',
 		'primitiveTypes',
 		'writing',
-		'currentType'
+		'currentType',
+		'arrowFunctions'
 	],
 	#category : 'Famix-PHP-Importer-Visitor',
 	#package : 'Famix-PHP-Importer',
@@ -115,6 +118,13 @@ JsonASTToFamixPHPVisitor >> anchor: anEntity startPos: startFilePos endPos: endF
 	^ anEntity
 ]
 
+{ #category : 'private - entities' }
+JsonASTToFamixPHPVisitor >> captures: aName in: aBehaviour [
+	"An arrow function captures the enclosing scope: its variables other than its parameters"
+
+	^ (arrowFunctions includesKey: aBehaviour) and: [ aBehaviour parameters noneSatisfy: [ :parameter | parameter name = aName ] ]
+]
+
 { #category : 'private - references' }
 JsonASTToFamixPHPVisitor >> classKinds [
 
@@ -123,6 +133,15 @@ JsonASTToFamixPHPVisitor >> classKinds [
 		  FamixPHPInterface.
 		  FamixPHPEnum.
 		  FamixPHPTrait }
+]
+
+{ #category : 'private - entities' }
+JsonASTToFamixPHPVisitor >> closureFrom: aNode [
+	"A closure or arrow function: a function named {closure}, owned by the enclosing behaviour, or by the namespace outside any"
+
+	^ (self anchor: (model newFunctionNamed: '{closure}') from: aNode)
+		  functionOwner: (currentBehaviour ifNil: [ currentNamespace ]);
+		  yourself
 ]
 
 { #category : 'private - entities' }
@@ -171,6 +190,7 @@ JsonASTToFamixPHPVisitor >> initialize [
 	declaredGlobals := Dictionary new.
 	unresolvedReferences := OrderedCollection new.
 	primitiveTypes := Dictionary new.
+	arrowFunctions := IdentityDictionary new.
 	writing := false
 ]
 
@@ -363,9 +383,19 @@ JsonASTToFamixPHPVisitor >> unresolvedReferences [
 ]
 
 { #category : 'private - entities' }
-JsonASTToFamixPHPVisitor >> variableNamed: aName in: aBehaviour from: aNode [
-	"The parameter, implicit ($this, in a method) or local variable aName of aBehaviour, created at its first occurrence, or the global variable if aBehaviour declared it global"
+JsonASTToFamixPHPVisitor >> variableNamed: aName enclosing: anArrowFunction from: aNode [
+	"The variable aName of the behaviour enclosing anArrowFunction, a global variable outside any"
 
+	^ (arrowFunctions at: anArrowFunction)
+		  ifNil: [ self globalNamed: aName ]
+		  ifNotNil: [ :enclosingBehaviour | self variableNamed: aName in: enclosingBehaviour from: aNode ]
+]
+
+{ #category : 'private - entities' }
+JsonASTToFamixPHPVisitor >> variableNamed: aName in: aBehaviour from: aNode [
+	"The parameter, implicit ($this, in a method or a closure) or local variable aName of aBehaviour, created at its first occurrence, or the global variable if aBehaviour declared it global"
+
+	(self captures: aName in: aBehaviour) ifTrue: [ ^ self variableNamed: aName enclosing: aBehaviour from: aNode ].
 	((declaredGlobals at: aBehaviour ifAbsent: [ #(  ) ]) includes: aName) ifTrue: [ ^ self globalNamed: aName ].
 	aName = 'this' ifTrue: [
 			^ aBehaviour implicitVariables
@@ -394,13 +424,15 @@ JsonASTToFamixPHPVisitor >> visit: aNodeOrCollection [
 
 { #category : 'visiting - declarations' }
 JsonASTToFamixPHPVisitor >> visitBehaviour: aBehaviour from: aNode [
-	"An abstract method has no statements (stmts is nil)"
+	"An abstract method has no statements (stmts is nil); the body of an arrow function is an expression. A closure is visited inside its enclosing behaviour, which is current again after it"
 
+	| enclosingBehaviour |
+	enclosingBehaviour := currentBehaviour.
 	currentBehaviour := aBehaviour.
 	[
 		self visit: (aNode at: 'params').
 		self typeOf: aBehaviour from: (aNode at: 'returnType').
-		self visit: (aNode at: 'stmts') ] ensure: [ currentBehaviour := nil ].
+		self visit: (aNode at: 'stmts' ifAbsent: [ aNode at: 'expr' ]) ] ensure: [ currentBehaviour := enclosingBehaviour ].
 	aBehaviour signature: (String streamContents: [ :stream |
 				 stream << aBehaviour name << '('.
 				 aBehaviour parameters do: [ :parameter | stream << '$' << parameter name ] separatedBy: [ stream << ', ' ].
@@ -421,11 +453,14 @@ JsonASTToFamixPHPVisitor >> visitExprArrayDimFetch: aNode [
 	self reading: [ self visit: (aNode at: 'dim') ]
 ]
 
-{ #category : 'visiting - skipped' }
+{ #category : 'visiting - declarations' }
 JsonASTToFamixPHPVisitor >> visitExprArrowFunction: aNode [
-	"Not handled yet, with its content"
+	"fn($x) => ...: the variables other than its parameters are those of the enclosing behaviour (see #variableNamed:in:from:)"
 
-	
+	| arrowFunction |
+	arrowFunction := self closureFrom: aNode.
+	arrowFunctions at: arrowFunction put: currentBehaviour.
+	self visitBehaviour: arrowFunction from: aNode
 ]
 
 { #category : 'visiting - variables' }
@@ -451,11 +486,18 @@ JsonASTToFamixPHPVisitor >> visitExprClassConstFetch: aNode [
 	self staticMember: aNode invocation: false
 ]
 
-{ #category : 'visiting - skipped' }
+{ #category : 'visiting - declarations' }
 JsonASTToFamixPHPVisitor >> visitExprClosure: aNode [
-	"Not handled yet, with its content"
+	"function ($x) use ($y) {...}: the enclosing behaviour reads $y, the closure has its own local $y"
 
-	
+	| closure |
+	closure := self closureFrom: aNode.
+	(aNode at: 'uses') do: [ :use |
+			| variable |
+			variable := use at: 'var'.
+			self reading: [ self visit: variable ].
+			self anchor: ((model newLocalVariableNamed: (variable at: 'name')) parentBehaviouralEntity: closure) from: use ].
+	self visitBehaviour: closure from: aNode
 ]
 
 { #category : 'visiting - references' }

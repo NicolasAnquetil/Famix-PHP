@@ -55,7 +55,7 @@ FamixPHPResolver >> buildIndexes [
 	declarations := Dictionary new.
 	self declarationKinds do: [ :kind |
 			declarations at: kind put: Dictionary new.
-			(model allWithType: kind) do: [ :entity | self declare: entity ] ].
+			(self declarationsOfKind: kind) do: [ :entity | self declare: entity ] ].
 	namespaces := Dictionary new.
 	(model allWithType: FamixPHPNamespace) do: [ :namespace |
 		namespaces at: (self qualifiedNameOfNamespace: namespace) asLowercase put: namespace ].
@@ -74,6 +74,17 @@ FamixPHPResolver >> declarationKinds [
 		  FamixPHPEnum.
 		  FamixPHPFunction.
 		  FamixPHPGlobalVariable }
+]
+
+{ #category : 'private - indexes' }
+FamixPHPResolver >> declarationsOfKind: aFamixClass [
+	"The entities of the model found by their qualified name: closures have none"
+
+	| entities |
+	entities := model allWithType: aFamixClass.
+	^ aFamixClass = FamixPHPFunction
+		  ifTrue: [ entities reject: [ :function | function isClosure ] ]
+		  ifFalse: [ entities ]
 ]
 
 { #category : 'private - indexes' }
@@ -266,9 +277,9 @@ FamixPHPResolver >> typeKinds [
 
 { #category : 'private - resolution' }
 FamixPHPResolver >> typeOf: anEntity [
-	"anEntity is a type, or a method of a type"
+	"anEntity is a type, a method of a type, or a closure in one of these"
 
-	^ anEntity isType
-		  ifTrue: [ anEntity ]
-		  ifFalse: [ anEntity parentType ]
+	anEntity isType ifTrue: [ ^ anEntity ].
+	(anEntity isFunction and: [ anEntity isClosure ]) ifTrue: [ ^ self typeOf: anEntity functionOwner ].
+	^ anEntity parentType
 ]

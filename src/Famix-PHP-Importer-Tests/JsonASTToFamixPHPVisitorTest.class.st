@@ -26,6 +26,34 @@ JsonASTToFamixPHPVisitorTest >> referencesOf: anAssociationClass [
 ]
 
 { #category : 'tests' }
+JsonASTToFamixPHPVisitorTest >> testArrowFunctionCapturesEnclosingScope [
+
+	| method arrowFunction |
+	self import: 'class A { public $k; function m($y) { return array_map(fn($x) => $x + $y + $this->k, []); } }'.
+	method := self entityNamed: 'm' ofType: FamixPHPMethod.
+	arrowFunction := self entityNamed: '{closure}' ofType: FamixPHPFunction.
+	self assert: arrowFunction functionOwner equals: method.
+	self assertEmpty: arrowFunction localVariables.
+	self assertEmpty: arrowFunction implicitVariables.
+	self
+		assertCollection: (arrowFunction accesses collect: [ :access | access variable ])
+		hasSameElements:
+		arrowFunction parameters , method parameters , method implicitVariables , { (self entityNamed: 'k' ofType: FamixPHPAttribute) }
+]
+
+{ #category : 'tests' }
+JsonASTToFamixPHPVisitorTest >> testArrowFunctionOutsideBehaviours [
+
+	| arrowFunction |
+	self import: 'namespace App; $f = fn($x) => $x + $y;'.
+	arrowFunction := self entityNamed: '{closure}' ofType: FamixPHPFunction.
+	self assert: arrowFunction functionOwner equals: (self entityNamed: 'App' ofType: FamixPHPNamespace).
+	self
+		assertCollection: (arrowFunction accesses collect: [ :access | access variable ])
+		hasSameElements: arrowFunction parameters , { (self entityNamed: 'y' ofType: FamixPHPGlobalVariable) }
+]
+
+{ #category : 'tests' }
 JsonASTToFamixPHPVisitorTest >> testAttributes [
 
 	| class count kind |
@@ -62,13 +90,18 @@ final class Admin {}'.
 ]
 
 { #category : 'tests' }
-JsonASTToFamixPHPVisitorTest >> testClosureIsSkipped [
+JsonASTToFamixPHPVisitorTest >> testClosure [
 
-	self import: 'function helper() { $f = function ($y) { $z = $y; }; }'.
-	self
-		assertCollection: ((self entityNamed: 'helper' ofType: FamixPHPFunction) localVariables collect: [ :variable | variable name ])
-		hasSameElements: #( 'f' ).
-	self assertEmpty: (model allWithType: FamixPHPParameter)
+	| helper closure |
+	self import: 'function helper($y) { $f = function ($x) use ($y) { $z = $x + $y; strlen($z); }; }'.
+	helper := self entityNamed: 'helper' ofType: FamixPHPFunction.
+	closure := self entityNamed: '{closure}' ofType: FamixPHPFunction.
+	self assert: closure functionOwner equals: helper.
+	self assert: closure signature equals: '{closure}($x)'.
+	self assertCollection: (closure localVariables collect: [ :variable | variable name ]) hasSameElements: #( 'y' 'z' ).
+	self assertCollection: (helper localVariables collect: [ :variable | variable name ]) hasSameElements: #( 'f' ).
+	self assert: (helper accesses anySatisfy: [ :access | access variable = helper parameters anyOne and: [ access isWrite not ] ]).
+	self assert: (self referenceOf: FamixPHPInvocation) association sender equals: closure
 ]
 
 { #category : 'tests - references' }
